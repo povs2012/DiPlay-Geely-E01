@@ -13,6 +13,9 @@ internal sealed interface VideoJob {
         val applied: (Boolean) -> Unit = {},
     ) : VideoJob
     data object Resync : VideoJob
+
+    /** A frame was lost before it reached this queue; dependents must not be decoded (#288). */
+    data object ReferenceLost : VideoJob
 }
 
 /** Do not resume dependent pictures after losing a reference frame. */

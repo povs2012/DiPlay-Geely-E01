@@ -191,6 +191,16 @@ class AndroidMediaSink(    surface: Surface? = null,
     }
 
     /**
+     * A video frame was lost before it reached a decoder: skipped after a decrypt failure.
+     *
+     * Null-safe on purpose: with no decoder there is no reference chain to break, and creating
+     * one for a loss would only wait for a keyframe it would then discard.
+     */
+    override fun onVideoFrameDropped(type: Int) {
+        videoDecoders[type]?.notifyReferenceLost()
+    }
+
+    /**
      * Hands the main screen's codec data and frames to the observer, in order.
      *
      * A failure there must not reach the decoder or the main thread: the centre screen is what the
@@ -384,6 +394,11 @@ private class VideoDecoder(
         queue.offer(VideoJob.Frame(nalus))
     }
 
+    /** Signals one lost upstream frame without touching a decoder that may be healthy (#288). */
+    fun notifyReferenceLost() {
+        queue.offer(VideoJob.ReferenceLost)
+    }
+
     fun setSurface(surface: Surface?, applied: (Boolean) -> Unit = {}) {
         queue.offer(VideoJob.SurfaceChanged(surface, applied))
     }
@@ -410,6 +425,14 @@ private class VideoDecoder(
                         }
                         is VideoJob.SurfaceChanged -> changeSurface(job.surface, job.applied)
                         is VideoJob.Resync -> recover("video queue overflow")
+                        is VideoJob.ReferenceLost -> {
+                            // Lost upstream (#288): stop decoding dependents against a missing
+                            // reference and ask for a keyframe. No rebuild — the decoder itself
+                            // is fine; only the chain of references broke.
+                            DiagLog.w(TAG, "video reference lost upstream; waiting for keyframe")
+                            referenceChain.reset()
+                            requestKeyFrameIfDue()
+                        }
                         null -> Unit
                     }
                     decoder?.let(::drainOutput)

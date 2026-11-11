@@ -8,6 +8,7 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 enum class VideoCodec { H264, H265 }
@@ -24,11 +25,16 @@ class ScreenStream(private val key: ByteArray, private val onDiagnostic: (String
         fun onCodec(codec: VideoCodec) {}
         fun onConfig(codecData: ByteArray) {}
         fun onFrame(naluBytes: ByteArray) {}
+
+        /** A received frame was dropped before it reached [onFrame]: skipped or queue-lost (#288). */
+        fun onFrameDropped() {}
+
         fun onClosed(cause: Throwable?) {}
     }
 
     private val closed = AtomicBoolean(false)
     private val frameCounter = AtomicLong(0)
+    private val decryptFailures = AtomicInteger(0)
     private val firstFrameLogged = AtomicBoolean(false)
     private val headerBuffer = ByteArray(HEADER_LEN)
 
@@ -115,23 +121,47 @@ class ScreenStream(private val key: ByteArray, private val onDiagnostic: (String
     ) {
         when (header[OPCODE_OFFSET].toInt() and 0xff) {
             OP_VIDEO_FRAME -> {
+                // Every received video frame advances the nonce by one (#249): capture it at
+                // reception time, so a frame skipped below keeps later frames' nonces in step
+                // with the iPhone no matter how many were dropped.
+                val nonce = frameCounter.getAndIncrement()
                 // decryptFrame returns a new array. bodyBuffer is filled again on the
                 // next read, and VideoDecodeQueue keeps the returned bytes on the
                 // decoder thread. A frame shorter than the tag is copied for the same
                 // reason: handing back bodyBuffer would let the next frame overwrite it.
                 val payload = if (bodyLength >= ScreenCodec.TAG_SIZE) {
                     val start = System.nanoTime()
-                    ScreenCodec.decryptFrame(
-                        key,
-                        frameCounter.get(),
-                        header,
-                        body,
-                        bodyLength,
-                        frameCipher,
-                        frameNonce,
-                    ).also {
-                        stats.decrypted(System.nanoTime() - start, bodyLength)
-                        frameCounter.incrementAndGet()
+                    try {
+                        ScreenCodec.decryptFrame(
+                            key,
+                            nonce,
+                            header,
+                            body,
+                            bodyLength,
+                            frameCipher,
+                            frameNonce,
+                        ).also {
+                            stats.decrypted(System.nanoTime() - start, bodyLength)
+                            decryptFailures.set(0)
+                        }
+                    } catch (error: Exception) {
+                        // One corrupt frame (a transient radio bit error, #180) must not kill the
+                        // whole screen stream. The nonce was captured above, so skipping this one
+                        // frame keeps later frames decrypting; a systematic desync fails every
+                        // frame, so consecutive skips are capped and hitting the cap ends the run.
+                        val consecutive = decryptFailures.incrementAndGet()
+                        Log.w(
+                            TAG,
+                            "video frame auth failed, skipping frame (consecutive=$consecutive)",
+                            error,
+                        )
+                        onDiagnostic("video frame auth failed, skipped consecutive=$consecutive")
+                        if (consecutive >= MAX_CONSECUTIVE_DECRYPT_FAILURES) throw error
+                        // The decoder cannot see this loss by itself (#288): without a signal it
+                        // keeps decoding dependent frames against the missing reference and the
+                        // picture stays mosaic until some other error triggers recovery.
+                        listener.onFrameDropped()
+                        return
                     }
                 } else {
                     body.copyOf(bodyLength)
@@ -173,6 +203,13 @@ class ScreenStream(private val key: ByteArray, private val onDiagnostic: (String
         const val OP_VIDEO_FRAME = 0
         const val OP_VIDEO_CONFIG = 1
         const val MAX_BODY = 8 * 1024 * 1024
+
+        /**
+         * Consecutive corrupt video frames tolerated before giving up (#180): a transient error skips one frame;
+         * a systematic nonce/key desync still ends the stream exactly as before.
+         */
+        const val MAX_CONSECUTIVE_DECRYPT_FAILURES = 30
+
         const val VIDEO_RECEIVE_BUFFER_BYTES = 1024 * 1024
 
         fun configureSocket(sock: Socket) {
