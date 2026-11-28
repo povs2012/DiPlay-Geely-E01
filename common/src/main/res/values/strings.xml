@@ -292,6 +292,8 @@
     <string name="maintenance_busy_no_session">The head unit\'s firmware is being changed. Wait for that to finish before connecting.</string>
     <string name="maintenance_continue">Continue</string>
     <string name="maintenance_session_active">CarPlay is running. End the session before changing the head unit\'s firmware.</string>
+    <string name="permanent_takeover_title">Permanent Bluetooth takeover</string>
+    <string name="permanent_takeover_description">On writes the patched firmware into the head unit once — the car\'s own binary is backed up first — and opening this app stops restarting its Bluetooth. Off puts the original back. Uninstalling this app does not restore it.</string>
     <string name="maintenance_working">Working…</string>
     <string name="firmware_in_progress">Changing the head unit\'s firmware</string>
     <string name="firmware_in_progress_hint">Stay on this page while /system is being written. The script runs on the head unit, so closing the app does not stop it.</string>

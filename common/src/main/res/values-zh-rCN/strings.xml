@@ -291,6 +291,8 @@
     <string name="maintenance_busy_no_session">正在改动车机固件，等它完成再连接。</string>
     <string name="maintenance_continue">继续</string>
     <string name="maintenance_session_active">CarPlay 正在运行。结束会话后再改动车机固件。</string>
+    <string name="permanent_takeover_title">永久接管原车蓝牙</string>
+    <string name="permanent_takeover_description">开启后立即把补丁固件写入车机（会先备份原车固件），之后每次打开应用不再重启蓝牙；关闭则还原原车固件。卸载本应用不会自动还原。</string>
     <string name="maintenance_working">正在执行…</string>
     <string name="firmware_in_progress">正在改动车机固件</string>
     <string name="firmware_in_progress_hint">写入 /system 期间请不要离开这一页。脚本跑在车机上，关掉应用也不会让它停下来。</string>

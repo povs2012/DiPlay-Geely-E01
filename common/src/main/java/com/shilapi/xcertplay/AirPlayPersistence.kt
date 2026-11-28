@@ -55,6 +55,7 @@ object AirPlayPersistence {
     private const val KEY_MANUAL_HOTSPOT_BAND = "manual_hotspot_band"
     private const val KEY_MANUAL_HOTSPOT_CHANNEL = "manual_hotspot_channel"
     private const val KEY_MANUAL_HOTSPOT_SECURITY = "manual_hotspot_security"
+    private const val KEY_PERMANENT_HOP_PREFERRED = "permanent_hop_preferred"
 
     /** Every network the car has been on and the password the driver typed for each, as pairs. */
     private const val KEY_EXISTING_WIFI_SSID = "existing_wifi_ssid"
@@ -492,6 +493,23 @@ object AirPlayPersistence {
     fun saveAutoCarHotspot(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_AUTO_CAR_HOTSPOT, enabled)
+            .apply()
+    }
+
+    /**
+     * Whether permanent takeover of the head unit's Bluetooth has been asked for.
+     *
+     * A policy rather than a state: what flipping it does and what the head unit actually runs are
+     * read from elsewhere — [DiPlayActivity]'s firmware card shows both. Default off keeps today's
+     * temporary takeover at every app start.
+     */
+    fun loadPermanentHopPreferred(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_PERMANENT_HOP_PREFERRED, false)
+
+    fun savePermanentHopPreferred(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_PERMANENT_HOP_PREFERRED, enabled)
             .apply()
     }
 

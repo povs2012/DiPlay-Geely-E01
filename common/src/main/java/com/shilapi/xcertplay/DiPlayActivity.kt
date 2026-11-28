@@ -1860,6 +1860,61 @@ class DiPlayActivity : ComponentActivity() {
     }
 
     /**
+     * The permanent-takeover preference, as one row at the top of the firmware card.
+     *
+     * The pill borrows the settings page's toggle look, but flipping it runs one of the card's own
+     * actions — install on the way up, restore on the way down — through the same confirmation every
+     * other route to those actions uses, and the preference is written only once that confirmation is
+     * accepted: a driver who cancels is left exactly as they were. What the pill shows is policy; the
+     * state line under it is what the head unit actually runs, and after a firmware update has put
+     * the car's own binary back the two can disagree until the action is run again.
+     */
+    private fun permanentTakeoverRow(
+        card: LinearLayout,
+        hop: CarBluetoothHop,
+        maintenance: CarBluetoothMaintenance,
+        enabled: Boolean,
+    ) {
+        val preferred = AirPlayPersistence.loadPermanentHopPreferred(this)
+        val line = row().apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(12)) }
+        val text = column()
+        text.addView(label(getString(R.string.permanent_takeover_title), 18, TEXT, true))
+        text.addView(
+            label(getString(R.string.permanent_takeover_description), 14, MUTED)
+                .apply { setPadding(0, dp(6), dp(16), 0) },
+        )
+        line.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+        val pill = TextView(this).apply {
+            textSize = 16f
+            gravity = Gravity.CENTER
+            minWidth = dp(88)
+            minHeight = dp(48)
+            this@apply.text = getString(if (preferred) R.string.switch_on else R.string.switch_off)
+            setTextColor(if (preferred) BG else MUTED)
+            background = rounded(if (preferred) ACCENT else SURFACE, if (preferred) ACCENT else BORDER)
+            alpha = if (enabled) 1f else 0.4f
+            isEnabled = enabled
+        }
+        pill.setOnClickListener {
+            val turningOn = !preferred
+            val action = maintenance.actions.firstOrNull {
+                it.id == if (turningOn) ACTION_PERMANENT_INSTALL else ACTION_PERMANENT_RESTORE
+            } ?: return@setOnClickListener
+            AlertDialog.Builder(this)
+                .setTitle(action.label)
+                .setMessage(action.confirmation)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.maintenance_continue) { _, _ ->
+                    AirPlayPersistence.savePermanentHopPreferred(this, turningOn)
+                    runHopMaintenance(hop, action)
+                }
+                .show()
+        }
+        line.addView(pill)
+        card.addView(line)
+    }
+
+    /**
      * Whatever this build's hop can do to the head unit itself, when it can do anything.
      *
      * Absent everywhere else — the published tree, CI, any other head unit — because [vendorHop]
@@ -1873,6 +1928,15 @@ class DiPlayActivity : ComponentActivity() {
             return
         }
         columns.card(maintenance.title, R.drawable.ic_dp_diagnostics) { card ->
+            // The preference row first: policy above status. Its two directions are the install and
+            // restore actions below, so it shares their interlocks — nothing while a write runs or a
+            // session is live.
+            val busy = hopMaintenanceRunning != null ||
+                maintenance.status == CarBluetoothMaintenanceStatus.RUNNING
+            // Nothing is offered while a session is live, which is the reference's own rule and the
+            // one the hop cannot check for itself: the session flag lives in this module.
+            val sessionLive = CarPlayBackgroundSession.hasSession()
+            permanentTakeoverRow(card, hop, maintenance, enabled = !busy && !sessionLive)
             card.addView(label(maintenance.state, 18, TEXT))
             maintenance.detail?.let {
                 card.addView(label(it, 15, MUTED).apply { setPadding(0, dp(6), 0, 0) })
@@ -1886,11 +1950,6 @@ class DiPlayActivity : ComponentActivity() {
                         .apply { setPadding(0, dp(12), 0, 0) },
                 )
             }
-            val busy = hopMaintenanceRunning != null ||
-                maintenance.status == CarBluetoothMaintenanceStatus.RUNNING
-            // Nothing is offered while a session is live, which is the reference's own rule and the
-            // one the hop cannot check for itself: the session flag lives in this module.
-            val sessionLive = CarPlayBackgroundSession.hasSession()
             if (sessionLive) {
                 card.addView(
                     label(getString(R.string.maintenance_session_active), 15, WARNING)
@@ -4245,6 +4304,15 @@ class DiPlayActivity : ComponentActivity() {
     companion object {
         const val EXTRA_SETTINGS_TAB = "settings_tab"
         private const val KEY_SETTINGS_TAB = "key_settings_tab"
+
+        /**
+         * The firmware actions [permanentTakeoverRow] drives from its pill.
+         *
+         * The ids are the hop's own contract — pinned literally by [FirmwarePageUiTest] because a build
+         * without its hop cannot read them off anything.
+         */
+        private const val ACTION_PERMANENT_INSTALL = "install"
+        private const val ACTION_PERMANENT_RESTORE = "restore"
 
         /**
          * Asks for the home page with its settings drawer already open.

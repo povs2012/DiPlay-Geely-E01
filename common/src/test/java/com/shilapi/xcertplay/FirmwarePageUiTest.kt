@@ -1,6 +1,8 @@
 package com.shilapi.xcertplay
 
+import android.app.AlertDialog
 import android.content.Context
+import android.content.DialogInterface
 import android.content.Intent
 import android.os.Looper
 import android.view.View
@@ -12,9 +14,12 @@ import com.shilapi.xcertplay.carhop.CarBluetoothHops
 import com.shilapi.xcertplay.carhop.CarBluetoothMaintenance
 import com.shilapi.xcertplay.carhop.CarBluetoothMaintenanceStatus
 import com.shilapi.xcertplay.carhop.CarBluetoothPhone
+import com.shilapi.xcertplay.host.R
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -24,6 +29,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlertDialog
 import java.time.Duration
 
 /**
@@ -59,6 +65,19 @@ class FirmwarePageUiTest {
     }
 
     @After fun giveTheBuildItsOwnAnswerBack() {
+        // The maintenance paths this class drives run on background threads and land back on the main
+        // looper; a round that outlives its test would otherwise write its answer into
+        // [DeviceConnectionSupport]'s vendor-hop cache after the next test's reset has already run.
+        // Drain the queue while this sandbox still owns it, then expire the cache outright.
+        shadowOf(Looper.getMainLooper()).idle()
+        Thread.sleep(50)
+        shadowOf(Looper.getMainLooper()).idle()
+        runCatching {
+            DeviceConnectionSupport::class.java
+                .getDeclaredField("vendorHopProbeAt")
+                .apply { isAccessible = true }
+                .set(null, Long.MIN_VALUE / 2)
+        }
         CarBluetoothHops.resetOverride()
         ExperimentalFeatures.resetOverride()
     }
@@ -315,6 +334,90 @@ class FirmwarePageUiTest {
         assertFalse("and the app is not on its way out", activity.isFinishing)
     }
 
+    /** The takeover row's pill, found beside its own title rather than by its text alone. */
+    private fun takeoverPill(activity: DiPlayActivity): TextView? {
+        val title = activity.getString(R.string.permanent_takeover_title)
+        // Title sits in a text column; the pill is its sibling one level up, in the row itself.
+        val column = views<TextView>(activity).firstOrNull { it.text == title }?.parent as? ViewGroup
+            ?: return null
+        val line = column.parent as? ViewGroup ?: return null
+        return (0 until line.childCount).map { line.getChildAt(it) }
+            .filterIsInstance<TextView>()
+            .firstOrNull {
+                it.text == activity.getString(R.string.switch_on) ||
+                    it.text == activity.getString(R.string.switch_off)
+            }
+    }
+
+    /**
+     * Turning the takeover on asks the install action's question first, and only an accepted answer
+     * saves the preference and starts the write.
+     */
+    @Test fun turningTheTakeoverOnAsksBeforeItWritesAndSavesOnlyOnYes() {
+        val activity = open("settings")
+        settled(activity)
+
+        val pill = takeoverPill(activity)
+        assertNotNull("the takeover row is on the firmware card", pill)
+        assertEquals(activity.getString(R.string.switch_off), pill!!.text.toString())
+
+        pill.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        val question = ShadowAlertDialog.getLatestAlertDialog()
+        assertNotNull("the install confirmation is shown first", question)
+        assertTrue(
+            "the question is the install action's own words",
+            shadowOf(question!!).message.toString().contains("/system/bin/gocsdk"),
+        )
+
+        question.getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull("a cancelled answer starts nothing", hop.lastActionId)
+        assertFalse(
+            "and saves nothing",
+            AirPlayPersistence.loadPermanentHopPreferred(RuntimeEnvironment.getApplication()),
+        )
+
+        pill.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        ShadowAlertDialog.getLatestAlertDialog()
+            .getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        settle(activity) { hop.lastActionId != null }
+        assertEquals("install", hop.lastActionId)
+        assertTrue(
+            "the preference is kept once accepted",
+            AirPlayPersistence.loadPermanentHopPreferred(RuntimeEnvironment.getApplication()),
+        )
+    }
+
+    /** Turning the takeover off runs the restore action, through its own confirmation. */
+    @Test fun turningTheTakeoverOffPutsTheOriginalBackThroughItsOwnConfirmation() {
+        AirPlayPersistence.savePermanentHopPreferred(RuntimeEnvironment.getApplication(), true)
+        val activity = open("settings")
+        settled(activity)
+
+        val pill = takeoverPill(activity)
+        assertNotNull(pill)
+        assertEquals(activity.getString(R.string.switch_on), pill!!.text.toString())
+
+        pill.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        val question = ShadowAlertDialog.getLatestAlertDialog()
+        assertNotNull(question)
+        assertTrue(
+            "the question is the restore action's own words",
+            shadowOf(question!!).message.toString().contains("copy taken before the first install"),
+        )
+
+       question.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+       settle(activity) { hop.lastActionId != null }
+       assertEquals("restore", hop.lastActionId)
+       assertFalse(
+           "and the preference goes with it",
+           AirPlayPersistence.loadPermanentHopPreferred(RuntimeEnvironment.getApplication()),
+       )
+    }
+
     /** A hop whose one operation is the one under test, answering from fields the test sets. */
     private class FirmwareHop : CarBluetoothHop {
         @Volatile var running = false
@@ -338,7 +441,12 @@ class FirmwarePageUiTest {
 
         override fun idleAfterSession(context: Context) = Unit
 
-        override fun performMaintenance(context: Context, id: String): String = ""
+        @Volatile var lastActionId: String? = null
+
+        override fun performMaintenance(context: Context, id: String): String {
+            lastActionId = id
+            return ""
+        }
 
         override fun maintenance(context: Context): CarBluetoothMaintenance = CarBluetoothMaintenance(
             title = "Head unit firmware",
