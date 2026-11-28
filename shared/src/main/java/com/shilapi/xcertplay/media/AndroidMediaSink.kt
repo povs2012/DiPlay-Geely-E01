@@ -377,6 +377,10 @@ private class VideoDecoder(
     private var duplicateConfigLogged = false
     private val referenceChain = VideoReferenceChain()
     private var lastKeyFrameRequestNs = 0L
+    // Ported #351: when the decoder last put a picture on the surface, and how many stale frames
+    // were dropped individually while it stayed alive. Both reset on every rendered frame.
+    private var lastOutputRenderedNs = 0L
+    private var staleFramesDropped = 0
     // The main screen keeps the historical log format; other screens are labelled.
     private val stats = VideoStats(if (streamType == 110) "" else " stream=$streamType")
     private val decodeSeries = if (streamType == 110) "video/decode" else "video/decode[$streamType]"
@@ -391,7 +395,12 @@ private class VideoDecoder(
 
     fun submit(nalus: ByteArray) {
         stats.onReceived(nalus.size)
-        queue.offer(VideoJob.Frame(nalus))
+        val job = VideoJob.Frame(nalus)
+        // Ported #288: wait briefly for a slot before dropping. The receive loop stalls, TCP
+        // backpressure paces the iPhone, and a transient burst degrades into latency rather than
+        // a broken reference chain. Still full after the grace wait: fall through to the plain
+        // offer, whose overflow handling (discard + Resync) is the sustained-overload behavior.
+        if (!queue.offerAwaitingSlot(job, QUEUE_SLOT_WAIT_MILLIS)) queue.offer(job)
     }
 
     /** Signals one lost upstream frame without touching a decoder that may be healthy (#288). */
@@ -418,9 +427,22 @@ private class VideoDecoder(
                     when (job) {
                         is VideoJob.Config -> configureDecoder(job)
                         is VideoJob.Frame -> {
-                            if (System.nanoTime() - job.receivedNs > MAX_FRAME_AGE_NS) {
-                                queue.discardFrames()
-                                recover("video backlog exceeded 250 ms")
+                            val nowNs = System.nanoTime()
+                            if (nowNs - job.receivedNs > MAX_FRAME_AGE_NS) {
+                                // Ported #351: when frames are still rendering, the decoder is
+                                // behind but alive — drop just this stale frame and keep feeding
+                                // instead of flushing the whole queue and waiting for a keyframe
+                                // (that loop is what made slow-decode streams stutter). A genuine
+                                // stall (nothing rendered recently) keeps the recovery path.
+                                if (nowNs - lastOutputRenderedNs < MIN_OUTPUT_STALL_NS) {
+                                    staleFramesDropped++
+                                    if (staleFramesDropped == 1 || staleFramesDropped % 30 == 0) {
+                                        report("video stale frame dropped count=$staleFramesDropped (decoder behind, keeping feed)")
+                                    }
+                                } else {
+                                    queue.discardFrames()
+                                    recover("video backlog exceeded ${MAX_FRAME_AGE_NS / 1_000_000} ms", allowRebuild = false)
+                                }
                             } else feed(job.nalus)
                         }
                         is VideoJob.SurfaceChanged -> changeSurface(job.surface, job.applied)
@@ -618,12 +640,19 @@ private class VideoDecoder(
         drainOutput(codec)
     }
 
-    private fun recover(reason: String) {
+    private fun recover(reason: String, allowRebuild: Boolean = true) {
         DiagLog.w(TAG, "Video recovery: $reason; waiting for keyframe")
         stats.onRecovery()
         report("recovery: $reason; waiting for keyframe")
-        // Recreate with codec-specific data: flush can discard CSD before the first output.
-        releaseDecoder()
+        // Ported #251/#351 semantics: while a keyframe wait is already running, rebuilding the
+        // decoder races the keyframe's arrival — the rebuild discards the configured codec, an IDR
+        // that lands mid-rebuild is wasted, and the wait restarts. Only a recovery that finds no
+        // keyframe wait in progress rebuilds; queue backlog and frame drops keep the healthy
+        // decoder instance and only wait for IDR. A genuinely wedged codec still gets rebuilt once
+        // per keyframe cycle: accepting an IDR clears the wait, so the next recovery rebuilds.
+        val rebuild = allowRebuild && !referenceChain.needsKeyFrame
+        if (rebuild) releaseDecoder()
+        lastOutputRenderedNs = System.nanoTime()
         referenceChain.reset()
         requestKeyFrameIfDue()
     }
@@ -667,6 +696,8 @@ private class VideoDecoder(
                     if (render) {
                         stats.onRendered(nowNs)
                         recordDecodeLatency(info.presentationTimeUs, nowNs)
+                        lastOutputRenderedNs = nowNs
+                        staleFramesDropped = 0
                     }
                     if (render && !renderedFrameLogged) {
                         renderedFrameLogged = true
@@ -726,7 +757,17 @@ private class VideoDecoder(
         const val TAG = "xcertplay-usb"
         const val MAX_INPUT_SIZE = 8 * 1024 * 1024
         const val INPUT_TIMEOUT_US = 10_000L
-        const val MAX_FRAME_AGE_NS = 250_000_000L
+
+        /**
+         * Ported #351: a frame older than this is stale, but with output still live it is dropped
+         * one frame at a time while feeding continues; only a real stall (no render for
+         * [MIN_OUTPUT_STALL_NS]) flushes the queue and waits for a keyframe.
+         */
+        const val MAX_FRAME_AGE_NS = 800_000_000L
+        const val MIN_OUTPUT_STALL_NS = 1_500_000_000L
+
+        /** Ported #288: how long a submit waits for a queue slot before the overflow path. */
+        const val QUEUE_SLOT_WAIT_MILLIS = 30L
         val START_CODE = byteArrayOf(0x00, 0x00, 0x00, 0x01)
     }
 }

@@ -120,5 +120,42 @@ class VideoDecodeQueueTest {
         assertTrue("offer must not be blocked by poll: duration=$offerDuration", offerDuration < 200)
         thread.join(1000)
     }
+
+    @Test fun awaitingSlotEnqueuesAtOnceWhenSpaceExists() {
+        val queue = VideoDecodeQueue(maxFrames = 2, maxBytes = 100)
+        assertTrue(queue.offerAwaitingSlot(VideoJob.Frame(ByteArray(30)), waitMillis = 50))
+        assertEquals(30, (queue.poll(0) as VideoJob.Frame).nalus.size)
+    }
+
+    @Test fun awaitingSlotSucceedsOnceTheDecoderDrains() {
+        val queue = VideoDecodeQueue(maxFrames = 1, maxBytes = 1000)
+        queue.offer(VideoJob.Frame(ByteArray(10)))
+        val drained = Thread { queue.poll(500) }
+        drained.start()
+        // The queue is full now; the poll above frees a slot, so the wait must end in success.
+        assertTrue(queue.offerAwaitingSlot(VideoJob.Frame(ByteArray(20)), waitMillis = 2000))
+        drained.join(1000)
+        assertEquals(20, (queue.poll(0) as VideoJob.Frame).nalus.size)
+    }
+
+    @Test fun awaitingSlotGivesUpAfterTheGraceWaitAndKeepsCountersConsistent() {
+        val queue = VideoDecodeQueue(maxFrames = 1, maxBytes = 1000)
+        queue.offer(VideoJob.Frame(ByteArray(10)))
+        val start = System.currentTimeMillis()
+        assertFalse(queue.offerAwaitingSlot(VideoJob.Frame(ByteArray(20)), waitMillis = 60))
+        assertTrue("must actually wait: ${System.currentTimeMillis() - start}ms", System.currentTimeMillis() - start >= 40)
+        // The refused frame never entered the queue: the next plain offer sees exactly one frame.
+        queue.offer(VideoJob.Frame(byteArrayOf(3)))
+        assertEquals(VideoJob.Resync, queue.poll(0))
+        assertArrayEquals(byteArrayOf(3), (queue.poll(0) as VideoJob.Frame).nalus)
+        assertNull(queue.poll(0))
+    }
+
+    @Test fun awaitingSlotRefusesAnOversizedFrameWithoutWaiting() {
+        val queue = VideoDecodeQueue(maxFrames = 8, maxBytes = 5)
+        val start = System.currentTimeMillis()
+        assertFalse(queue.offerAwaitingSlot(VideoJob.Frame(ByteArray(6)), waitMillis = 5_000))
+        assertTrue("oversized frame must skip the wait: ${System.currentTimeMillis() - start}ms", System.currentTimeMillis() - start < 40)
+    }
 }
 

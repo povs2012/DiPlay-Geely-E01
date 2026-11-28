@@ -30,7 +30,7 @@ internal class VideoReferenceChain {
 
 /** Limit latency and memory without ever dropping a reference frame silently. */
 internal class VideoDecodeQueue(
-    // Wi-Fi delivers frames in bursts after a radio gap; the decoder's 250 ms age check bounds latency.
+    // Wi-Fi delivers frames in bursts after a radio gap; the decoder's 800 ms age check bounds latency.
     private val maxFrames: Int = 60,
     private val maxBytes: Int = 8 * 1024 * 1024,
 ) {
@@ -61,6 +61,43 @@ internal class VideoDecodeQueue(
         }
         queuedFrames = 0
         queuedBytes = 0L
+    }
+
+    /**
+     * Offers one frame, waiting up to [waitMillis] for a slot instead of dropping at once (#288).
+     *
+     * Ported from legacy ScreenStream's decrypt queue: on units whose decode pipeline is barely as
+     * fast as the stream, one slow stretch fills the queue and plain-offer drops shatter the
+     * reference chain — mosaic blocks and a frozen picture while rx stays healthy. Waiting stalls
+     * the receive loop instead, TCP backpressure paces the iPhone, and spikes degrade into latency
+     * rather than lost frames. Returns false when still full after the grace wait; the caller then
+     * keeps its existing overflow path. Never holds the queue monitor while waiting, so the decoder
+     * thread can drain concurrently.
+     */
+    fun offerAwaitingSlot(job: VideoJob.Frame, waitMillis: Long): Boolean {
+        // An oversized frame can never fit; send it straight to the overflow handling.
+        if (job.nalus.size > maxBytes) return false
+        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMillis)
+        while (true) {
+            val fits = synchronized(this) {
+                if (queuedFrames < maxFrames && queuedBytes + job.nalus.size <= maxBytes) {
+                    queuedFrames++
+                    queuedBytes += job.nalus.size
+                    jobs.offer(job)
+                    true
+                } else {
+                    false
+                }
+            }
+            if (fits) return true
+            if (System.nanoTime() >= deadlineNs) return false
+            try {
+                Thread.sleep(2)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
+        }
     }
 
     fun poll(timeoutMillis: Long): VideoJob? {
