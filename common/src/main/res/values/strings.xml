@@ -83,6 +83,8 @@
     <string name="hotspot_channel_prefix">\nChannel:\u0020</string>
     <string name="auto_label">Auto</string>
     <string name="auto_value">auto</string>
+    <string name="auto_car_hotspot_title">Automatically turn on the car hotspot</string>
+    <string name="auto_car_hotspot_description">Brings the saved car hotspot up at boot so the phone can join as soon as you get in. Turning this on may briefly turn off the car\'s Wi-Fi client — and ADB over it — while the hotspot is up. Applies to the built-in car hotspot mode; enable “Open after the car starts” for the full automatic start.</string>
     <string name="fullscreen_top_hidden">top hidden</string>
     <string name="fullscreen_top_shown">top shown</string>
     <string name="fullscreen_bottom_hidden">bottom hidden</string>

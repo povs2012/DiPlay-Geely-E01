@@ -83,6 +83,8 @@
     <string name="hotspot_channel_prefix">\n信道：</string>
     <string name="auto_label">自动</string>
     <string name="auto_value">自动</string>
+    <string name="auto_car_hotspot_title">自动打开车机热点</string>
+    <string name="auto_car_hotspot_description">开机时自动拉起已保存的车机热点，上车后手机即可立即接入。开启后在热点工作期间可能会短暂关闭车机的 Wi-Fi 客户端（以及其上的 ADB）。仅作用于「车机热点」模式；配合「车机启动后打开」可实现完全自动连接。</string>
     <string name="fullscreen_top_hidden">顶部已隐藏</string>
     <string name="fullscreen_top_shown">顶部已显示</string>
     <string name="fullscreen_bottom_hidden">底部已隐藏</string>
