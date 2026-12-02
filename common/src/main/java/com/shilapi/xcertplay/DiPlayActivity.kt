@@ -118,6 +118,9 @@ class DiPlayActivity : ComponentActivity() {
     private var skinAtRender: AppSkin = AppSkin.ZEEKR_WHITE
     private var pendingCarHotspotSetup = false
 
+    /** Set by [EXTRA_AUTO_OPEN_PROJECTION]; consumed once on the first resume after it arrives. */
+    private var pendingAutoOpen = false
+
     /**
      * Where a rebuilt page comes back to.
      *
@@ -320,6 +323,7 @@ class DiPlayActivity : ComponentActivity() {
             getString(R.string.setup_error_auth)
         }
         pendingCarHotspotSetup = savedInstanceState?.getBoolean("pending_car_hotspot") ?: false
+        pendingAutoOpen = intent.getBooleanExtra(EXTRA_AUTO_OPEN_PROJECTION, false)
         val openDrawerExtra = intent.getBooleanExtra(EXTRA_OPEN_SETTINGS_DRAWER, false)
         page = savedInstanceState?.getString("page")
             ?: if (openDrawerExtra) "settings" else (intent.getStringExtra("page") ?: "home")
@@ -403,6 +407,7 @@ class DiPlayActivity : ComponentActivity() {
         if (!firmwareRunning()) {
             val requestedPage = intent.getStringExtra("page")
             val openDrawerExtra = intent.getBooleanExtra(EXTRA_OPEN_SETTINGS_DRAWER, false)
+            if (intent.getBooleanExtra(EXTRA_AUTO_OPEN_PROJECTION, false)) pendingAutoOpen = true
             page = when {
                 openDrawerExtra -> "settings"
                 requestedPage != null -> requestedPage
@@ -438,7 +443,13 @@ class DiPlayActivity : ComponentActivity() {
         registerUsbTopology()
         registerMediaMount()
         // Back from the car settings: refresh the car hotspot reminder on the home page.
-        // Opening the app never starts a connection. Wireless or USB is chosen on the connect button.
+        // Opening the app never starts a connection on its own — the one exception is the boot
+        // auto-connect, which arrives with [EXTRA_AUTO_OPEN_PROJECTION] and runs the same gates
+        // the connect button applies before it opens the projection.
+        if (pendingAutoOpen) {
+            pendingAutoOpen = false
+            handler.post { autoOpenProjection() }
+        }
         if (initialLaunch) initialLaunch = false
         else render()
         requestWirelessSync(WirelessSyncReason.RESUME)
@@ -2991,6 +3002,35 @@ class DiPlayActivity : ComponentActivity() {
     }
 
     /**
+     * Boot auto-connect: the connect button's gates, minus the interactive parts.
+     *
+     * Arriving here means [EXTRA_AUTO_OPEN_PROJECTION] was set — the boot receiver launched the app
+     * so the driver would not have to tap anything. A gate that fails stays on the home page, where
+     * the readiness card already says what is missing; nothing toasts or dialogs over a screen the
+     * driver has not asked to look at. Once the projection opens, [CarPlayController] owns the rest:
+     * hotspot, Bonjour and the wait for the phone are all automatic from there.
+     */
+    private fun autoOpenProjection() {
+        if (isFinishing || (Build.VERSION.SDK_INT >= 17 && isDestroyed)) return
+        if (setupError != null) return
+        val wireless = AirPlayPersistence.loadWirelessEnabled(this)
+        if (!wireless) {
+            // Wired waits for the cable; opening it now is what plugging in would have done.
+            openProjection()
+            return
+        }
+        val hopBusy = vendorHop(this)?.let { hop -> runCatching { hop.busy(this) }.getOrDefault(false) } == true
+        if (hopBusy) return
+        if (AirPlayPersistence.loadWirelessHotspotMode(this) == WirelessHotspotMode.MANUAL &&
+            hotspotError(hotspotSsid(), hotspotPassword()) != null
+        ) {
+            return
+        }
+        if (DiPlayPreferences.phoneAddress(this) == null) return
+        openProjection()
+    }
+
+    /**
      * One way in, as a card on the home page. [note] is what is missing for this route right now,
      * said on the route itself rather than in a dialog over both of them.
      */
@@ -4321,6 +4361,16 @@ class DiPlayActivity : ComponentActivity() {
          * settings without being sent to a second settings surface of its own.
          */
         const val EXTRA_OPEN_SETTINGS_DRAWER = "open_settings_drawer"
+
+        /**
+         * Asks the home page to walk straight into the projection once it has drawn.
+         *
+         * The one caller today is [com.shilapi.xcertplay.BootReceiver]: the boot auto-start opens the
+         * app with this extra so getting in the car needs no taps. The gates the connect button
+         * applies still run in [autoOpenProjection]; a gate that fails leaves the driver on the home
+         * page, where the readiness card says what is missing.
+         */
+        const val EXTRA_AUTO_OPEN_PROJECTION = "auto_open_projection"
 
         /**
          * The width at which a page is given two columns instead of one.
