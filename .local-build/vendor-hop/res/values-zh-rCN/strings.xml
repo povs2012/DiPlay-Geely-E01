@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:android="http://schemas.android.com/apk/res/android">
+    <string name="firmware_status_root">GOC SPP 空闲 · ExtraUtils 已是 root · 随应用启动拉起套接字</string>
+    <string name="firmware_status_spp">GOC SPP 就绪 · candidate 固件在监听</string>
+    <string name="firmware_status_idle">GOC SPP 未监听 · 请确认固件已替换</string>
+    <string name="firmware_status_none">GOC SPP 不可用 · ExtraUtilsService 没有给出 root</string>
+    <string name="firmware_action_install_label">安装补丁固件</string>
+    <string name="firmware_action_install_confirm">这会替换车机上的 /system/bin/gocsdk。原厂固件会先备份成 gocsdk.original，写入之前还会先做一份校验过的回滚副本，任何一步失败都会自动还原。写入期间请不要离开这一页。</string>
+    <string name="firmware_action_payload_label">使用新载荷</string>
+    <string name="firmware_action_payload_confirm">只重启本应用放进车机的那个进程，用的是随本版本一起发布的载荷。/system 不会被改动，车机原厂固件也不会移动。替换期间 CarPlay 会中断一两秒；新载荷起不来的话，会自动把车机原厂服务重新拉起。</string>
+    <string name="firmware_action_restore_label">换回车机原厂固件</string>
+    <string name="firmware_action_restore_confirm">这会把首次安装前备份的原厂固件放回 /system/bin/gocsdk，并重新启动该服务。</string>
+    <string name="firmware_action_replace_label">替换蓝牙（临时接管）</string>
+    <string name="firmware_action_replace_confirm">这会停掉车机的 gocsdk 守护进程，换成本版本的 candidate 进程并由守护循环保活。不改动 /system；车机重启后原厂进程自动回来。替换瞬间 CarPlay 会断开一两秒。</string>
+    <string name="firmware_action_unreplace_label">停止替换（恢复原厂进程）</string>
+    <string name="firmware_action_unreplace_confirm">这会停掉 candidate 进程并重新启动车机自己的 gocsdk。CarPlay 立即结束。</string>
+    <string name="firmware_blocked_already_candidate">补丁固件已经装好了，不用再装。</string>
+    <string name="firmware_blocked_no_root">没有 root，固件既读不到也换不了。</string>
+    <string name="firmware_blocked_operation_running">正在改动车机固件，等它完成。</string>
+    <string name="firmware_blocked_replaced_without_backup">装的是别的东西，而原厂固件也没有一份读得出来的备份 —— 没有能写进去的，也没有能换回来的。</string>
+    <string name="firmware_blocked_temporary_running">现在有东西正占着车机自己的进程，等它结束再换固件。</string>
+    <string name="firmware_blocked_unreadable">读不到当前装的是什么，所以不会凭猜测去替换它。</string>
+    <string name="firmware_detail_format" formatted="false">%1$s · %2$s</string>
+    <string name="firmware_card_title">车机固件</string>
+    <string name="firmware_result_payload_ok" formatted="false">已完成 · %1$s</string>
+    <string name="firmware_result_failed" formatted="false">没做成 · %1$s</string>
+    <string name="firmware_result_ok" formatted="false">正在写入 · %1$s</string>
+    <string name="firmware_state_geekplay">补丁固件在位 · SPP 未监听</string>
+    <string name="firmware_state_geekplay_spp">补丁固件在位 · SPP 在监听</string>
+    <string name="firmware_state_temporary_running">本应用已接管车机蓝牙 · /system 未改，重启即交还</string>
+    <string name="firmware_state_original">原厂固件在位</string>
+    <string name="firmware_state_replaced">两者都不是 · /system/bin/gocsdk 是别的固件</string>
+    <string name="firmware_state_unknown">认不出 · 有备份，但读不出它的哈希</string>
+    <string name="firmware_state_unreadable">读不到 · /system/bin/gocsdk 无法取哈希</string>
+    <string name="firmware_step_backing_up">备份原厂固件</string>
+    <string name="firmware_step_copying_target">写入补丁固件</string>
+    <string name="firmware_step_preparing_rollback">准备回滚副本</string>
+    <string name="firmware_step_remount_ro">把 /system 挂回只读</string>
+    <string name="firmware_step_remount_rw">把 /system 挂成可写</string>
+    <string name="firmware_step_starting_service">启动 gocsdk 服务</string>
+    <string name="firmware_step_stopping_service">停止 gocsdk 服务</string>
+    <string name="firmware_step_validating">校验当前固件</string>
+    <string name="firmware_step_verifying_target">校验写入结果</string>
+    <string name="firmware_result_unknown_action" formatted="false">没有这个动作 · %1$s</string>
+    <string name="firmware_note">这台车机的 CarPlay 用的是车机自己蓝牙进程的 candidate 固件 —— 通过 adb 一次性换入，重启不丢，应用运行期间不再改动它。改动只在于 SPP 服务记录按 128 位 UUID 去查，进程其余部分仍是车机自己的。OTA 升级会还原原厂二进制，届时需要重做替换。</string>
+</resources>

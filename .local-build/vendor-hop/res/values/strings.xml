@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:android="http://schemas.android.com/apk/res/android">
+    <string name="firmware_status_root">GOC SPP idle · ExtraUtils root · the socket starts with the app</string>
+    <string name="firmware_status_spp">GOC SPP ready · candidate firmware listening</string>
+    <string name="firmware_status_idle">GOC SPP not listening · check the firmware swap</string>
+    <string name="firmware_status_none">GOC SPP unavailable · ExtraUtilsService did not give root</string>
+    <string name="firmware_action_install_label">Install the patched firmware</string>
+    <string name="firmware_action_install_confirm">This replaces /system/bin/gocsdk on the head unit. The head unit\'s own binary is copied to gocsdk.original first, a rollback copy is verified before anything is written, and every step undoes itself if it fails. Leave the page alone while it runs.</string>
+    <string name="firmware_action_payload_label">Use the new payload</string>
+    <string name="firmware_action_payload_confirm">This restarts only the process this app put in place, from the payload that came with this version. /system is not touched and the head unit\'s own firmware does not move. CarPlay drops for a second or two while the process is replaced, and if the new payload does not come up the head unit\'s own service is started again.</string>
+    <string name="firmware_action_restore_label">Put the head unit\'s own firmware back</string>
+    <string name="firmware_action_restore_confirm">This puts the copy taken before the first install back at /system/bin/gocsdk and starts the service again.</string>
+    <string name="firmware_action_replace_label">Replace bluetooth (temporary takeover)</string>
+    <string name="firmware_action_replace_confirm">This stops the head unit\'s gocsdk daemon and starts this build\'s candidate in its place, with a watcher that keeps it alive. /system is not touched; a head unit reboot brings the original daemon back. CarPlay drops for a second while the process is replaced.</string>
+    <string name="firmware_action_unreplace_label">Stop replace (original daemon back)</string>
+    <string name="firmware_action_unreplace_confirm">This stops the candidate process and starts the head unit\'s own gocsdk again. CarPlay ends immediately.</string>
+    <string name="firmware_blocked_already_candidate">The patched firmware is already installed. There is nothing to do.</string>
+    <string name="firmware_blocked_no_root">Without root the firmware can be neither read nor replaced.</string>
+    <string name="firmware_blocked_operation_running">The head unit\'s firmware is being changed right now. Wait for that to finish.</string>
+    <string name="firmware_blocked_replaced_without_backup">Something else is installed, and there is no readable copy of the head unit\'s own firmware behind it. There is nothing to write and nothing to restore to.</string>
+    <string name="firmware_blocked_temporary_running">Something is running the car\'s process right now. Let it finish before the firmware is replaced.</string>
+    <string name="firmware_blocked_unreadable">What is installed could not be read, so it will not be replaced on a guess.</string>
+    <string name="firmware_detail_format" formatted="false">%1$s · %2$s</string>
+    <string name="firmware_card_title">Head unit firmware</string>
+    <string name="firmware_result_payload_ok" formatted="false">Finished · %1$s</string>
+    <string name="firmware_result_failed" formatted="false">Not done · %1$s</string>
+    <string name="firmware_result_ok" formatted="false">Writing · %1$s</string>
+    <string name="firmware_state_geekplay">This app\'s patched firmware is in place · SPP not listening</string>
+    <string name="firmware_state_geekplay_spp">This app\'s patched firmware is in place · SPP listening</string>
+    <string name="firmware_state_temporary_running">This app took over the head unit\'s Bluetooth · /system untouched, a reboot hands it back</string>
+    <string name="firmware_state_original">The head unit\'s own firmware is in place</string>
+    <string name="firmware_state_replaced">Neither · /system/bin/gocsdk holds something else</string>
+    <string name="firmware_state_unknown">Unidentified · there is a backup, but its hash could not be read</string>
+    <string name="firmware_state_unreadable">Unreadable · /system/bin/gocsdk could not be hashed</string>
+    <string name="firmware_step_backing_up">Backing up the head unit\'s own firmware</string>
+    <string name="firmware_step_copying_target">Writing the patched firmware</string>
+    <string name="firmware_step_preparing_rollback">Preparing a rollback copy</string>
+    <string name="firmware_step_remount_ro">Mounting /system read-only again</string>
+    <string name="firmware_step_remount_rw">Mounting /system read-write</string>
+    <string name="firmware_step_starting_service">Starting the gocsdk service</string>
+    <string name="firmware_step_stopping_service">Stopping the gocsdk service</string>
+    <string name="firmware_step_validating">Checking the installed firmware</string>
+    <string name="firmware_step_verifying_target">Checking what was written</string>
+    <string name="firmware_result_unknown_action" formatted="false">No such action · %1$s</string>
+    <string name="firmware_note">CarPlay on this head unit runs the car\'s own Bluetooth process from a candidate copy swapped in once over adb — permanent across reboots, untouched by this app at runtime. The patch is scoped to looking up an SPP service record by a 128-bit UUID; the rest of that process is the head unit\'s own. An OTA update restores the original binary and needs the swap redone.</string>
+</resources>

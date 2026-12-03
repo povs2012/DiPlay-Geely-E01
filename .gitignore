@@ -45,3 +45,9 @@ __pycache__/
 
 # Locally packaged car-test artifacts (scripts/package-geely.sh)
 /dist/
+
+# Local-only mirrors of the official package: reference material and staging copies stay out;
+# the vendor hop we build from (.local-build/vendor-hop) is what gets committed.
+/.local-build/hop-reference/
+/.local-build/hop-staging/
+/.local-build/*.so

@@ -65,3 +65,9 @@
     private me.jahnen.libaums.core.fs.FileSystem fileSystem;
 }
 
+
+# The payload key lives in the native half and is looked up by name from payload_key.c, so R8 must
+# not strip or rename the JNI entry point. Conditional: the class only exists when the car hop is
+# compiled in (-PvendorHopDir), and a keep rule naming an absent class would warn on every other build.
+-if class com.shilapi.xcertplay.system.PayloadKey { native <methods>; }
+-keep class com.shilapi.xcertplay.system.PayloadKey { native <methods>; }

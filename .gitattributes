@@ -1,0 +1,4 @@
+# The head unit's shell cannot run CRLF scripts, and payload hashes are built from these
+# bytes: shell scripts stay LF everywhere, and the gocsdk payload is binary end to end.
+*.sh text eol=lf
+.local-build/vendor-hop/payload/gocsdk-spp-uuid128-v2 -text
