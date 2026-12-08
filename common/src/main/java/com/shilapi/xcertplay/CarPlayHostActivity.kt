@@ -2788,6 +2788,35 @@ class CarPlayHostActivity : ComponentActivity() {
      * True means the command got out. For the page broadcast that only means it was handed to the
      * system; the page proof in Extra's log is what decides whether the picture attaches.
      */
+    /** One heal at a time; stream starts can arrive faster than the sweep finishes. */
+    private val healInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Sweeps away navigation state an earlier build may have left armed on the cluster.
+     *
+     * The pre-arm build raised Extra's navigation flag and armed 1900/1899/1887 on every stream
+     * start; when its process died hard nothing withdrew them, and the cluster kept its last TBT
+     * frame on screen forever. With the fly feature switched off this runs once per stream start:
+     * mode off, flag off, navigation to the back - each a no-op when the layer is already down.
+     */
+    private fun healDanglingClusterFly() {
+        if (!healInFlight.compareAndSet(false, true)) return
+        Thread({
+            try {
+                sendFlyCommand(FlyCommand.NAV_MODE_OFF)
+                Thread.sleep(ClusterFlySequencer.MCU_GAP_MILLIS)
+                sendFlyCommand(FlyCommand.NAV_OFF)
+                Thread.sleep(ClusterFlySequencer.MCU_GAP_MILLIS)
+                sendFlyCommand(FlyCommand.NAV_BACK)
+                DiagLog.i(ClusterFlyLog.TAG, "fly.heal dangling navigation state swept")
+            } catch (thrown: Throwable) {
+                DiagLog.w(ClusterFlyLog.TAG, "fly.heal failed ${thrown.javaClass.simpleName}")
+            } finally {
+                healInFlight.set(false)
+            }
+        }, "cluster-fly-heal").start()
+    }
+
     private fun sendFlyCommand(command: FlyCommand): Boolean = when (command) {
         FlyCommand.NAV_MODE_ON, FlyCommand.NAV_MODE_OFF -> {
             val on = command == FlyCommand.NAV_MODE_ON
@@ -3071,7 +3100,9 @@ class CarPlayHostActivity : ComponentActivity() {
             ThreeFingerSwipeDetector.Decision.TRIGGER -> {
                 appendLog("Three-finger swipe down: quick bar")
                 // The controller keeps the log line for this gesture as well; it decides nothing.
-                flyController().onGesture(ThreeFingerSwipeDetector.Decision.TRIGGER)
+                if (AirPlayPersistence.loadClusterFlyEnabled(this)) {
+                    flyController().onGesture(ThreeFingerSwipeDetector.Decision.TRIGGER)
+                }
                 showQuickHud()
                 return true
             }
@@ -3083,11 +3114,15 @@ class CarPlayHostActivity : ComponentActivity() {
                     ClusterFlyWarning.text(FlyBlock.NOT_NAVIGATING)?.let(::showFlyWarning)
                     return true
                 }
-                flyController().onGesture(ThreeFingerSwipeDetector.Decision.FLY_LEFT)
+                if (AirPlayPersistence.loadClusterFlyEnabled(this)) {
+                    flyController().onGesture(ThreeFingerSwipeDetector.Decision.FLY_LEFT)
+                }
                 return true
             }
             ThreeFingerSwipeDetector.Decision.FLY_RIGHT -> {
-                flyController().onGesture(ThreeFingerSwipeDetector.Decision.FLY_RIGHT)
+                if (AirPlayPersistence.loadClusterFlyEnabled(this)) {
+                    flyController().onGesture(ThreeFingerSwipeDetector.Decision.FLY_RIGHT)
+                }
                 return true
             }
         }
@@ -3138,8 +3173,14 @@ class CarPlayHostActivity : ComponentActivity() {
             if (active) {
                 activeScreenStreamTypes.add(type)
                 // A live picture is what the cluster flies to; a restart clears the old session's
-                // navigation flag, and this puts it back.
-                flyController().onCarPlayStarted()
+                // navigation flag, and this puts it back. The pre-arm belongs to the fly feature:
+                // with the feature off, a stream start only sweeps away what an earlier build may
+                // have left armed on the cluster.
+                if (AirPlayPersistence.loadClusterFlyEnabled(this)) {
+                    flyController().onCarPlayStarted()
+                } else {
+                    healDanglingClusterFly()
+                }
             } else {
                 activeScreenStreamTypes.remove(type)
             }

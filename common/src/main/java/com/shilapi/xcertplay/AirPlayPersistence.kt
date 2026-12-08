@@ -45,6 +45,7 @@ object AirPlayPersistence {
     private const val KEY_UI_SCALE_PERCENT = "ui_scale_percent"
     private const val KEY_HEVC_ENABLED = "hevc_enabled"
     private const val KEY_DIRECT_SURFACE_VIEW = "direct_surface_view"
+    private const val KEY_CLUSTER_FLY_ENABLED = "cluster_fly_enabled"
     private const val KEY_HEVC_SOFTWARE_DECODER = "hevc_software_decoder"
     private const val KEY_ADVANCED_AUDIO_CHANNEL_MAPPING = "advanced_audio_channel_mapping"
     private const val KEY_NAVIGATION_STREAM_TYPE = "navigation_stream_type"
@@ -129,6 +130,22 @@ object AirPlayPersistence {
     fun saveHevcEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_HEVC_ENABLED, enabled)
+            .apply()
+    }
+
+    /**
+     * Whether the cluster fly feature may arm itself. Off by default: the pre-arm build showed how
+     * much a hard process death costs on this head unit - the cluster keeps its last navigation
+     * frame until something sweeps it. The feature stays in the code, reachable through gestures,
+     * but it no longer claims the cluster's channels just because CarPlay started.
+     */
+    fun loadClusterFlyEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_CLUSTER_FLY_ENABLED, false)
+
+    fun saveClusterFlyEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_CLUSTER_FLY_ENABLED, enabled)
             .apply()
     }
 
